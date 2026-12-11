@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { getBoxes, overviewUrl } from '../lib/api.js'
 
-const HEX = { clear: '#10b981', partial: '#f59e0b', moderate: '#f97316', blocked: '#ef4444', no_canal: '#94a3b8' }
+const HEX = { clear: '#10b981', partial: '#f59e0b', moderate: '#f97316', blocked: '#ef4444', no_canal: '#94a3b8', needs_review: '#64748b' }
 const MIN_Z = 1, MAX_Z = 12
 
 function boxRect(b) {
@@ -115,6 +115,16 @@ export default function ChainView({ jobId, selectedId, onSelect }) {
             <img src={overviewUrl(jobId)} alt="Canal chain overview"
                  className="absolute inset-0 w-full h-full object-contain select-none pointer-events-none" draggable="false" />
             <svg viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMid meet">
+              {boxes.map(b => b.line?.length > 1 && (
+                <polyline key={`trace-${b.id}`} points={b.line.map(([x, y]) => `${x},${y}`).join(' ')}
+                  fill="none" stroke="#0f172a" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              ))}
+              {boxes.map(b => b.line?.length > 1 && (
+                <polyline key={`trace-color-${b.id}`} points={b.line.map(([x, y]) => `${x},${y}`).join(' ')}
+                  fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              ))}
               {boxes.map(b => {
                 const r = boxRect(b)
                 if (!r) return null
@@ -144,7 +154,7 @@ export default function ChainView({ jobId, selectedId, onSelect }) {
         </div>
       </div>
       <p className="mt-2 text-xs text-slate-400 text-center">
-        {boxes.length} reaches along the canal{nCheck ? ` (${nCheck} dashed: weak canal signal, worth a look)` : ''}.
+        Cyan line shows the detected centreline. {boxes.length} reaches{nCheck ? ` (${nCheck} have a weak canal signal and are not scored)` : ''}.
         Scroll or use + / − to zoom, drag to pan, click any box for its imagery and GeoJSON.
       </p>
     </div>

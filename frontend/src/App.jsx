@@ -101,7 +101,7 @@ export default function App() {
           </h1>
           <p className="mt-2 max-w-2xl text-slate-600">
             Upload a georeferenced orthophoto. The app finds the canal automatically
-            from the Karnataka canal centreline. Every 50-metre reach is scored by the vegetation
+            from the pan-India canal layer. Every 50-metre reach is scored by the vegetation
             cover in its canal strip as clear, partial, moderate, or blocked. Add elevation files to also estimate silt.
           </p>
           <div className="mt-6"><PipelineSteps /></div>
@@ -122,15 +122,15 @@ export default function App() {
           <div className="lg:col-span-2 space-y-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <h2 className="font-semibold text-slate-900">1 · Upload imagery</h2>
-              <p className="text-sm text-slate-500 mb-4">Any GeoTIFF orthophoto works; the app reads its location from the file and finds the canal from the Karnataka layer when the image is in-state. Elevation files are optional.</p>
+              <p className="text-sm text-slate-500 mb-4">Any GeoTIFF orthophoto works; the app reads its location from the file and finds the canal from the pan-India canal layer. Elevation files are optional.</p>
               <UploadDropzone label="Drone orthophoto (GeoTIFF)" hint="Drag & drop or click to browse, .tif / .tiff" required file={ortho} onFile={setOrtho} />
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-sm font-semibold text-slate-700">Canal alignment</span>
                   <span className="text-xs font-medium rounded-full px-2 py-0.5 bg-slate-100 text-slate-500">Optional · override</span>
                 </div>
-                <UploadDropzone label="Own canal alignment (zipped shapefile or GeoJSON)" hint="Optional. Leave empty to auto-select from the Karnataka layer" accept=".zip,.geojson,.json" file={align} onFile={setAlign} />
-                <p className="mt-2 text-[11px] text-slate-400">Leave this empty and the canal under your orthophoto is picked automatically from the Karnataka centreline. Upload one to override it, or for an image outside Karnataka.</p>
+                <UploadDropzone label="Own canal alignment (zipped shapefile or GeoJSON)" hint="Optional. Leave empty to auto-select from the pan-India layer" accept=".zip,.geojson,.json" file={align} onFile={setAlign} />
+                <p className="mt-2 text-[11px] text-slate-400">Leave this empty and the canal under your orthophoto is picked automatically from the pan-India canal layer. Upload one to override it, or where the layer has no line for your canal.</p>
               </div>
               <div className="mt-4">
                 <div className="flex items-center justify-between mb-2">

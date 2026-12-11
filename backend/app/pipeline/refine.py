@@ -115,7 +115,7 @@ def refine_alignment(ortho_path, align_path, bbox_clip: bool, out_dir, progress=
 def _keep_visible_canals(out, out_r, P):
     """Drop whole shapefile lines that are not a supported canal in the imagery.
 
-    The Karnataka layer includes laterals, minors and village traces. Per-reach scoring can
+    The canal layer (pan-India or Karnataka) includes laterals, minors and village traces. Per-reach scoring can
     still mark a road as blocked if the tracer snaps onto it, so a line is scored only if the
     line model supports it along its trace (same rule as the Karnataka notebook): mean
     probability >= min_mean_prob AND coverage (share of traced pixels >= pixel_prob_threshold)
@@ -160,7 +160,7 @@ def _keep_visible_canals(out, out_r, P):
 
 
 def _write_map_lines(ref, traced_all, kept, path):
-    """One WGS84 GeoJSON for the results map: the Karnataka reference lines under the image
+    """One WGS84 GeoJSON for the results map: the reference canal lines under the image
     (role=reference), accepted traced lines (role=accepted) and rejected ones (role=rejected)."""
     import json
     import geopandas as gpd

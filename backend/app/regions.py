@@ -1,11 +1,14 @@
 """State / region canal centrelines.
 
-Add a state to REGIONS, then drop its shapefile set into
+Add a layer to REGIONS, then drop its shapefile set into
 ``assets/regions/<folder>/``. When an orthophoto lands inside that layer's
-extent, the app uses it as the canal centreline. Outside every installed region
+extent, the app uses it as the canal centreline. Outside every installed layer
 the user must upload an alignment.
 
-Karnataka is first. Later states follow the same pattern.
+The pan-India canal layer (assets/regions/PAN_INDIA/Canal.shp, 79,369 lines) is the
+default, because the line model in config/models/canal_lines.pt is trained for it.
+CANAL_LAYER picks the layer tried first (e.g. CANAL_LAYER=karnataka); the others are
+fallbacks.
 """
 from __future__ import annotations
 from pathlib import Path
@@ -15,6 +18,12 @@ from . import config
 # key -> metadata. ``folder`` is under assets/regions/. The .shp basename can be
 # anything; Canal.shp is preferred when several shapefiles are present.
 REGIONS = {
+    "pan_india": {
+        "label": "Pan-India",
+        "folder": "PAN_INDIA",
+        "width": 6.0,
+        "ctype": "main",
+    },
     "karnataka": {
         "label": "Karnataka",
         "folder": "karnataka",
@@ -49,6 +58,16 @@ def shapefile_path(key: str) -> Path | None:
 
 def installed(key: str) -> bool:
     return shapefile_path(key) is not None
+
+
+def ordered_keys() -> list[str]:
+    """CANAL_LAYER first, then the other registered layers."""
+    first = config.CANAL_LAYER if config.CANAL_LAYER in REGIONS else "pan_india"
+    return [first] + [k for k in REGIONS if k != first]
+
+
+def any_installed() -> bool:
+    return any(installed(k) for k in REGIONS)
 
 
 def _intersects(a, b) -> bool:
@@ -99,7 +118,8 @@ def pick_for_orthophoto(ortho_path) -> dict | None:
         ortho_bbox = geo.footprint_bbox_in_crs(str(ortho_path), CRS.from_epsg(4326), pad_m=0)
     except Exception:
         return None
-    for key, spec in REGIONS.items():
+    for key in ordered_keys():
+        spec = REGIONS[key]
         path = shapefile_path(key)
         if path is None:
             continue

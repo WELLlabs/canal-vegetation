@@ -13,7 +13,6 @@ backend/   FastAPI + inference (Python)
   app/config/models/   <-- fixed blockage model + optional canal-line model
   app/assets/alignments/  bundled TLBC + NRBC reaches
   app/assets/regions/     state centrelines (karnataka first, then others)
-  app/assets/national/    all-India fallback canal layer
 frontend/  React + Vite + Tailwind + MapLibre
 ```
 

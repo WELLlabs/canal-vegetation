@@ -10,6 +10,7 @@ const COLOR = [
   'moderate', '#f97316',
   'blocked', '#ef4444',
   'no_canal', '#94a3b8',
+  'needs_review', '#64748b',
   '#cbd5e1', // not_covered / default
 ]
 const STYLE = {
@@ -35,7 +36,7 @@ export default function MapView({ jobId, onSelect }) {
       let gj, lines
       try { gj = await getGeojson(jobId) } catch { return }
       try { lines = await getLines(jobId) } catch { lines = { type: 'FeatureCollection', features: [] } }
-      // Karnataka reference lines (pink), traced lines the line model rejected (red dashed, not
+      // Reference canal lines (pink), traced lines the line model rejected (red dashed, not
       // scored) and accepted (green, thin, under the scored reaches).
       m.addSource('lines', { type: 'geojson', data: lines })
       m.addLayer({ id: 'lines-reference', type: 'line', source: 'lines',

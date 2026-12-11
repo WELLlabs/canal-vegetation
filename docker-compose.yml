@@ -4,6 +4,7 @@ services:
     environment:
       - CANAL_DEVICE=cpu
       - CANAL_MODEL_VERSION=v5
+      - CANAL_LAYER=pan_india        # canal layer tried first: pan_india (default) or karnataka
     volumes:
       - ./backend/app/config/models:/app/app/config/models:ro
       - ./backend/app/assets/regions:/app/app/assets/regions:ro

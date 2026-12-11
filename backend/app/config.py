@@ -8,6 +8,9 @@ ALIGN_DIR = ASSETS_DIR / "alignments"
 # uses it when the orthophoto falls inside that layer. Add the next state in
 # regions.py, then put its files in the matching folder.
 REGIONS_DIR = ASSETS_DIR / "regions"
+# Canal layer tried first: "pan_india" (default, assets/regions/PAN_INDIA, matches the line model)
+# or "karnataka" (assets/regions/karnataka). See regions.py.
+CANAL_LAYER = os.getenv("CANAL_LAYER", "pan_india").strip().lower()
 MODELS_DIR = APP_DIR / "config" / "models"
 STORAGE_DIR = APP_DIR / "storage"
 UPLOADS_DIR = STORAGE_DIR / "uploads"

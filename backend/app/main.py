@@ -177,7 +177,8 @@ async def predict(orthophoto: UploadFile = File(...),
     """Score canal blockage on any orthophoto.
 
     By default the canal is auto-selected from a matching state centreline
-    (Karnataka), clipped to the orthophoto footprint, so the user uploads only the orthophoto.
+    (pan-India by default, see regions.py), clipped to the orthophoto footprint, so the user
+    uploads only the orthophoto.
     An optional uploaded ``alignment`` (zipped shapefile or GeoJSON) overrides it;
     the bundled ``canal`` key is still accepted for backward compatibility.
     """
@@ -269,13 +270,13 @@ async def predict(orthophoto: UploadFile = File(...),
             default_ctype = region["ctype"]
             clip_layer = True
             source = "region"
-        elif not regions.installed("karnataka"):
+        elif not regions.any_installed():
             raise HTTPException(
-                500, "No canal layer is installed. Drop the Karnataka shapefile in "
-                     "backend/app/assets/regions/karnataka/.")
+                500, "No canal layer is installed. Drop the pan-India shapefile (Canal.shp with "
+                     ".shx, .dbf, .prj) in backend/app/assets/regions/PAN_INDIA/.")
         else:
             raise HTTPException(
-                400, "This orthophoto is outside the Karnataka canal layer. Upload the "
+                400, "This orthophoto is outside the installed canal layer. Upload the "
                      "canal alignment (zipped shapefile or GeoJSON) to score it.")
 
     dsm_path = up_dir / "dsm.tif" if dsm is not None else None
@@ -341,7 +342,7 @@ def geojson(job_id: str):
 
 @app.get("/api/jobs/{job_id}/lines")
 def canal_lines(job_id: str):
-    """Karnataka reference lines under the image, plus the traced lines the line model accepted
+    """Reference canal lines under the image, plus the traced lines the line model accepted
     (scored) and rejected (not scored), as one WGS84 GeoJSON with a `role` property."""
     f = _job_dir(job_id) / "refined" / "lines_map.geojson"
     if not f.exists():
@@ -356,7 +357,8 @@ def csv_export(job_id: str):
         raise HTTPException(404, "Results not ready.")
     rows = json.loads(f.read_text())
     cols = ["id", "canal", "ctype", "chainage", "width", "status", "blockpct",
-            "openpct", "vegpct", "silt_class", "silt_mean_m", "silt_vol_m3",
+            "provisional_blockpct", "line_conf", "line_check", "openpct", "vegpct",
+            "silt_class", "silt_mean_m", "silt_vol_m3",
             "lon", "lat"]
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")

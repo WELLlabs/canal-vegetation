@@ -135,6 +135,8 @@ def run_blockage(ortho_path, shp_path, model, out_dir, device="cpu",
             rows, cols = _pixel_coords(transform, pw)
             ins = (rows >= 0) & (rows < H) & (cols >= 0) & (cols < W)
             rows, cols = rows[ins], cols[ins]
+            rec["_overview_line"] = [[round(float(c / vs), 2), round(float(r / vs), 2)]
+                                     for r, c in zip(rows, cols)]
             if len(rows) < 2:
                 rec.update(status="not_covered", blockpct=None)
                 results.append(rec); continue
@@ -179,9 +181,11 @@ def run_blockage(ortho_path, shp_path, model, out_dir, device="cpu",
                         rec.update(status="no_canal", scored_status=m["status"], blockpct=None)
                         n_nocanal += 1
                     else:
-                        # Weak canal signal from the line model (often a canal under canopy, which is
-                        # exactly a blockage). Keep the score so the chain stays complete; flag it.
-                        rec["line_check"] = True
+                        # Do not present a blockage number as valid when the canal location itself
+                        # is uncertain. Preserve the vegetation estimate for audit, but exclude it
+                        # from scored totals and exports' primary score field.
+                        rec.update(status="needs_review", line_check=True,
+                                   provisional_blockpct=m.get("blockpct"), blockpct=None)
                         n_check += 1
             if m["status"] in counts:
                 if rec["status"] in counts:
@@ -244,7 +248,9 @@ def run_blockage(ortho_path, shp_path, model, out_dir, device="cpu",
             cv2.putText(canvas, lbl, (x1, max(11, y1 - 3)), font, 0.42, (0, 0, 0), 1, cv2.LINE_AA)
             boxes.append({"id": rec["id"], "x": x1, "y": y1,
                           "w": max(3, x2 - x1), "h": max(3, y2 - y1),
+                          "line": rec.get("_overview_line", []),
                           "status": rec["status"], "blockpct": rec.get("blockpct"),
+                          "provisional_blockpct": rec.get("provisional_blockpct"),
                           "openpct": rec.get("openpct"), "vegpct": rec.get("vegpct"),
                           "width": rec.get("width"), "canal": rec.get("canal"),
                           "chainage": rec.get("chainage"),
@@ -277,7 +283,7 @@ def run_blockage(ortho_path, shp_path, model, out_dir, device="cpu",
                                       "vegpct", "chainage", "width", "canal",
                                       "silt_class", "silt_mean_m", "silt_vol_m3",
                                       "has_image", "lon", "lat", "line_conf",
-                                      "waterpct", "line_check")}})
+                                      "waterpct", "line_check", "provisional_blockpct")}})
     geojson = {"type": "FeatureCollection", "features": feats}
 
     # --- Honest detection guard: the model segments the OPEN water channel. On a

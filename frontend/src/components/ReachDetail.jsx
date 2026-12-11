@@ -3,9 +3,9 @@ import { getGeojson, reachImageUrl } from '../lib/api.js'
 const PILL = {
   clear: 'bg-emerald-100 text-emerald-700', partial: 'bg-amber-100 text-amber-700',
   moderate: 'bg-orange-100 text-orange-700', blocked: 'bg-rose-100 text-rose-700',
-  no_canal: 'bg-slate-200 text-slate-700',
+  no_canal: 'bg-slate-200 text-slate-700', needs_review: 'bg-amber-100 text-amber-800',
 }
-const LABEL = { no_canal: 'No canal (check)' }
+const LABEL = { no_canal: 'No canal (check)', needs_review: 'Location needs review' }
 const inr = (n) => Number(n).toLocaleString('en-IN')
 function Row({ k, v }) {
   return (<div className="flex justify-between text-sm py-1.5 border-b border-slate-100 last:border-0">
@@ -17,6 +17,7 @@ function featureFromReach(reach) {
     id: reach.id, status: reach.status, chainage_m: reach.chainage,
     blockage_pct: reach.blockpct, openpct: reach.openpct, vegpct: reach.vegpct, waterpct: reach.waterpct,
     line_check: reach.line_check || undefined,
+    provisional_blockpct: reach.provisional_blockpct,
     width: reach.width, canal: reach.canal, line_conf: reach.line_conf,
     lat: reach.lat, lon: reach.lon,
     silt_class: reach.silt_class, silt_mean_m: reach.silt_mean_m, silt_vol_m3: reach.silt_vol_m3,
@@ -80,6 +81,7 @@ export default function ReachDetail({ jobId, reach }) {
 
       <div className="mt-3">
         {reach.blockpct != null && <Row k="Blockage (vegetation cover)" v={`${reach.blockpct} per cent`} />}
+        {reach.provisional_blockpct != null && <Row k="Unverified vegetation estimate" v={`${reach.provisional_blockpct} per cent · not scored`} />}
         {reach.openpct != null && <Row k="Open channel" v={`${reach.openpct} per cent`} />}
         {reach.waterpct != null && <Row k="Water" v={`${reach.waterpct} per cent`} />}
         {reach.line_conf != null && <Row k="Canal signal (line model)" v={reach.line_conf} />}
