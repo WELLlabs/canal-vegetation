@@ -1,0 +1,66 @@
+# ONE COLOR of canal's blue/green stack on the SHARED app EC2 (/opt/canal-vegetation).
+# Local development keeps using the repo-root docker-compose.yml, which is unchanged.
+#
+#   host nginx (apt, 80/443; canal.<domain> site + certificate added by hand)
+#     -> 127.0.0.1:${APP_PORT}    canal ROUTER nginx (router/, always running; a deploy only
+#                                 reloads it to point at the new color)
+#       -> 127.0.0.1:${COLOR_PORT}  frontend:80 of the ACTIVE color (blue = APP_PORT+1000,
+#                                   green = APP_PORT+2000)
+#            /      static React/Vite build
+#            /api/  -> backend:8000 of the same color (frontend/nginx.conf)
+#   backend : FastAPI, NOT published. Submits GPU work to AWS Batch (CANAL_EXECUTOR=batch)
+#
+# Started twice by the hooks, as Compose projects canal-vegetation-blue / -green
+# (docker compose -p ..., COLOR_PORT set by scripts/common.sh). A deploy starts the idle color,
+# health-checks it, switches the router, then stops the old color: zero downtime.
+# Images are built HERE on the EC2 (scripts/after_install.sh), tagged with the commit id.
+# Values come from .env (written from deploy.env by scripts/after_install.sh).
+
+x-logging: &awslogs
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${APP_LOG_GROUP}
+    tag: "{{.Name}}"
+
+services:
+  backend:
+    build: ./backend
+    image: canal-vegetation-backend:${IMAGE_TAG}
+    env_file:
+      - ./backend/backend.env # non-secret CANAL_* settings (in git)
+      - ./secrets.env         # from Secrets Manager <app>-backend-env, written by after_install.sh (mode 600)
+    environment:
+      CANAL_EXECUTOR: batch
+      CANAL_S3_BUCKET: ${DATA_BUCKET}
+      CANAL_BATCH_JOB_QUEUE: ${BATCH_JOB_QUEUE}
+      CANAL_BATCH_JOB_DEFINITION: ${BATCH_JOB_DEFINITION}
+      AWS_REGION: ${AWS_REGION}
+      AWS_DEFAULT_REGION: ${AWS_REGION}
+    volumes:
+      - ./backend/models:/app/app/config/models:ro # synced from s3://<data-bucket>/models/
+      - canal_storage:/app/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    restart: unless-stopped
+    logging: *awslogs
+
+  frontend:
+    build: ./frontend
+    image: canal-vegetation-frontend:${IMAGE_TAG}
+    ports:
+      - "127.0.0.1:${COLOR_PORT:?set by scripts/common.sh}:80"
+    depends_on:
+      backend:
+        condition: service_healthy # the frontend image's nginx resolves "backend" at start
+    restart: unless-stopped
+    logging: *awslogs
+
+volumes:
+  canal_storage:
+    name: canal-vegetation_canal_storage # ONE volume shared by blue and green
+    external: true # created by scripts/common.sh ensure_volumes; "down" never removes it
