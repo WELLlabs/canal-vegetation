@@ -1,0 +1,27 @@
+# GPU worker image for AWS Batch (built by deployment/buildspec.yml, pushed to ECR).
+# Same code as the API image (app/), but CUDA-enabled PyTorch. The NVIDIA driver comes
+# from the Batch GPU AMI on the host; the CUDA runtime ships inside the torch wheels.
+# Batch runs: python -m app.batch_worker <job_id>   (see app/batch_worker.py)
+FROM python:3.11-slim
+
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu124
+
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 CANAL_DEVICE=cuda
+
+# System libs needed by torch (libgomp) and opencv/rasterio (glib, expat)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgomp1 libglib2.0-0 libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install torch torchvision --index-url "$TORCH_INDEX" \
+    && pip install -r requirements.txt
+
+COPY app ./app
+
+# Non-root at runtime.
+RUN useradd --create-home --uid 10001 worker && chown -R worker /app
+USER worker
+
+CMD ["python", "-m", "app.batch_worker"]

@@ -1,0 +1,27 @@
+# CodeDeploy (EC2/on-premises) - deploys this folder to /opt/canal-vegetation on the app host.
+# The build adds frontend/ + backend/ source and deploy.env (commit, Batch queue/job definition name, app port).
+version: 0.0
+os: linux
+
+files:
+  - source: /
+    destination: /opt/canal-vegetation
+file_exists_behavior: OVERWRITE
+
+hooks:
+  BeforeInstall:
+    - location: scripts/before_install.sh
+      timeout: 120
+      runas: root
+  AfterInstall:
+    - location: scripts/after_install.sh
+      timeout: 2700 # builds the frontend + backend images on the EC2 (first build is slowest)
+      runas: root
+  ApplicationStart:
+    - location: scripts/application_start.sh
+      timeout: 900 # starts the new color next to the old one and waits until it is healthy
+      runas: root
+  ValidateService:
+    - location: scripts/validate_service.sh
+      timeout: 600 # checks via the router, drains + stops the old color; failure -> rollback
+      runas: root

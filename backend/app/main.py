@@ -5,7 +5,7 @@ request. Job state and progress are polled from the frontend. Results (per-reach
 JSON, GeoJSON, summary) are written under storage/results/<job_id>/.
 """
 from __future__ import annotations
-import shutil, uuid, datetime, threading, traceback, json, io, csv, re, os
+import shutil, uuid, datetime, threading, traceback, json, io, csv, re, os, time
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +20,10 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS + ["*"],
 
 JOBS: dict[str, dict] = {}
 _LOCK = threading.Lock()
+_RUNNING_STATES = {"queued", "loading_model", "running"}
+# Called after every job record save. The GPU worker (batch_worker.py) sets it to publish
+# progress to S3; the API leaves it unset.
+_on_save = None
 
 
 def _job_file(job_id: str) -> Path:
@@ -38,6 +42,8 @@ def _save_job(job_id: str):
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(JOBS[job_id], default=str))
     os.replace(tmp, path)
+    if _on_save is not None:
+        _on_save(job_id, JOBS[job_id])
 
 
 def _now():
@@ -292,14 +298,118 @@ async def predict(orthophoto: UploadFile = File(...),
             "created_at": _now(),
         }
         _save_job(job_id)
+    run_kwargs = dict(canal_key=canal_key, canal_label=canal_label,
+                      default_width=default_width, default_ctype=default_ctype,
+                      clip_layer=clip_layer)
+
+    if config.EXECUTOR == "batch":
+        try:
+            batch_job_id = _submit_to_batch(job_id, up_dir, Path(align_path), run_kwargs,
+                                            dsm_path, dtm_path)
+        except Exception as exc:
+            _set(job_id, state="failed", error=f"Could not start the GPU analysis: {exc}",
+                 finished_at=_now())
+            raise HTTPException(502, "Could not start the GPU analysis. Please try again.") from exc
+        finally:
+            shutil.rmtree(up_dir, ignore_errors=True)   # inputs now live in S3
+        _set(job_id, batch_job_id=batch_job_id, message="Queued for a GPU instance")
+        return JSONResponse(JOBS[job_id], status_code=202)
+
     threading.Thread(
         target=_worker,
         args=(job_id, align_path, ortho_path, out_dir),
-        kwargs=dict(canal_key=canal_key, canal_label=canal_label,
-                    default_width=default_width, default_ctype=default_ctype,
-                    clip_layer=clip_layer, dsm_path=dsm_path, dtm_path=dtm_path),
+        kwargs=dict(run_kwargs, dsm_path=dsm_path, dtm_path=dtm_path),
         daemon=True).start()
     return JSONResponse(JOBS[job_id], status_code=202)
+
+
+# ---------------------------------------------------------------------------
+# AWS Batch execution (CANAL_EXECUTOR=batch). The GPU worker runs the same _worker()
+# (see batch_worker.py); this side only hands over the inputs and follows the job.
+# ---------------------------------------------------------------------------
+# Settings that belong to this process, not to the analysis.
+_NOT_FORWARDED = {"CANAL_EXECUTOR", "CANAL_DEVICE", "CANAL_S3_BUCKET",
+                  "CANAL_BATCH_JOB_QUEUE", "CANAL_BATCH_JOB_DEFINITION"}
+
+
+def _submit_to_batch(job_id: str, up_dir: Path, align_path: Path, run_kwargs: dict,
+                     dsm_path, dtm_path) -> str:
+    from . import cloud
+    for f in sorted(up_dir.iterdir()):
+        if f.is_file():
+            cloud.upload_file(f, cloud.input_key(job_id, f.name))
+    # Uploaded alignment -> its file in inputs/; bundled or state layer -> its path inside
+    # the app (the worker image contains the same app/assets/).
+    if align_path.parent == up_dir:
+        alignment = {"upload": align_path.name}
+    else:
+        alignment = {"app_path": align_path.resolve().relative_to(config.APP_DIR).as_posix()}
+    spec = {
+        "job_id": job_id,
+        "record": JOBS[job_id],
+        "alignment": alignment,
+        "orthophoto": "orthophoto.tif",
+        "dsm": Path(dsm_path).name if dsm_path else None,
+        "dtm": Path(dtm_path).name if dtm_path else None,
+        "kwargs": run_kwargs,
+        # The worker analyses with exactly the API's CANAL_* settings.
+        "settings": {k: v for k, v in os.environ.items()
+                     if k.startswith("CANAL_") and k not in _NOT_FORWARDED},
+    }
+    cloud.put_json(cloud.input_key(job_id, "spec.json"), spec)
+    return cloud.submit_job(job_id)
+
+
+_REFRESH_LOCK = threading.Lock()
+_LAST_REFRESH: dict[str, float] = {}
+_BATCH_WAIT_MESSAGES = {
+    "SUBMITTED": "Queued for a GPU instance",
+    "PENDING": "Queued for a GPU instance",
+    "RUNNABLE": "Starting a GPU instance (a few minutes when none is running)",
+    "STARTING": "GPU instance ready, starting the analysis",
+}
+
+
+def _refresh_from_batch(job_id: str) -> None:
+    """Bring a running job's record up to date from S3 (worker progress) and Batch (status).
+    On completion, copy the results to local storage so every result endpoint works unchanged."""
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        return                                   # another poll is already refreshing
+    try:
+        now = time.monotonic()
+        if now - _LAST_REFRESH.get(job_id, 0.0) < 3.0:
+            return
+        _LAST_REFRESH[job_id] = now
+        from . import cloud
+        record = JOBS[job_id]
+        remote = cloud.get_json(cloud.result_key(job_id, "job.json"))
+        if remote and remote.get("state") in ("completed", "failed"):
+            cloud.download_prefix(cloud.result_prefix(job_id), _job_dir(job_id))
+            remote["batch_job_id"] = record.get("batch_job_id")
+            with _LOCK:
+                JOBS[job_id] = remote
+                _save_job(job_id)
+            _LAST_REFRESH.pop(job_id, None)
+            return
+        if remote:                                # worker is running: show its progress
+            _set(job_id, **{k: remote[k] for k in ("state", "progress", "message") if k in remote})
+        batch_job_id = record.get("batch_job_id")
+        if not batch_job_id:
+            return
+        bj = cloud.describe_job(batch_job_id)
+        status = (bj or {}).get("status")
+        if status == "FAILED":
+            # Crashed, timed out or never started (the worker reports analysis errors itself).
+            _set(job_id, state="failed",
+                 error=f"GPU job failed: {(bj or {}).get('statusReason') or 'unknown reason'}",
+                 finished_at=_now())
+        elif status in _BATCH_WAIT_MESSAGES and not remote:
+            _set(job_id, state="queued", message=_BATCH_WAIT_MESSAGES[status])
+    except Exception:
+        # Transient AWS error: keep the last known state; the next poll tries again.
+        traceback.print_exc()
+    finally:
+        _REFRESH_LOCK.release()
 
 
 @app.get("/api/jobs/{job_id}")
@@ -310,7 +420,8 @@ def job(job_id: str):
             raise HTTPException(404, "Job not found.")
         try:
             record = json.loads(record_path.read_text())
-            if record.get("state") in {"queued", "loading_model", "running"}:
+            # In batch mode the job keeps running on AWS Batch across an API restart.
+            if record.get("state") in _RUNNING_STATES and config.EXECUTOR != "batch":
                 record.update(state="failed", error="The server restarted before this analysis finished.",
                               finished_at=_now())
                 record_path.write_text(json.dumps(record))
@@ -321,6 +432,8 @@ def job(job_id: str):
             JOBS[job_id] = record
         except Exception as exc:
             raise HTTPException(500, "Could not restore this job record.") from exc
+    if config.EXECUTOR == "batch" and JOBS[job_id].get("state") in _RUNNING_STATES:
+        _refresh_from_batch(job_id)
     return JOBS[job_id]
 
 

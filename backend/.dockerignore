@@ -5,3 +5,6 @@ app/config/models/*
 *.pyc
 .venv/
 venv/
+# EC2 deploy only: host-side files next to the source in /opt/canal-vegetation/backend/
+models/
+backend.env

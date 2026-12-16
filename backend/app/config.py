@@ -23,6 +23,20 @@ REACH_LENGTH_M = 50
 CORS_ORIGINS = os.getenv("CANAL_CORS", "http://localhost:5173").split(",")
 DEVICE = os.getenv("CANAL_DEVICE", "cpu").strip()
 
+# --- Where the analysis runs ---
+# "local" (default): in a background thread inside the API (docker compose on a laptop).
+# "batch": the API uploads the inputs to S3 and submits an AWS Batch GPU job; the GPU worker
+# (app/batch_worker.py) writes results back to S3 (the EC2 deployment, see deployment/).
+EXECUTOR = os.getenv("CANAL_EXECUTOR", "local").strip().lower()
+S3_BUCKET = os.getenv("CANAL_S3_BUCKET", "").strip()
+BATCH_JOB_QUEUE = os.getenv("CANAL_BATCH_JOB_QUEUE", "").strip()
+BATCH_JOB_DEFINITION = os.getenv("CANAL_BATCH_JOB_DEFINITION", "").strip()
+AWS_REGION = (os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "").strip()
+# S3 layout (the IAM policies in welllabs-ai-infrastructure are scoped to these prefixes).
+S3_INPUTS_PREFIX = "inputs"     # inputs/<job_id>/  orthophoto, DSM/DTM, alignment, spec.json
+S3_RESULTS_PREFIX = "results"   # results/<job_id>/ job.json + result files
+S3_MODELS_PREFIX = "models"     # models/           approved model files (uploaded by hand)
+
 # --- Alignment refinement (search for the canal around the alignment before scoring) ---
 # Model trained by the Colab notebook (canal_extraction_unet_v2, <work_dir>/model.pt), copied into
 # config/models/ under this name. If the file is missing, refinement is skipped.

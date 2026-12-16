@@ -19,3 +19,6 @@ frontend/node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Deployment: written from Secrets Manager on the EC2, never committed
+secrets.env
