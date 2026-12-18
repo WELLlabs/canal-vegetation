@@ -1,4 +1,4 @@
-# ONE COLOR of canal's blue/green stack on the SHARED app EC2 (/opt/canal-vegetation).
+# ONE COLOR of canal's blue/green stack on the SHARED app EC2 (/opt/canal-vegetation/app).
 # Local development keeps using the repo-root docker-compose.yml, which is unchanged.
 #
 #   host nginx (apt, 80/443; canal.<domain> site + certificate added by hand)
@@ -14,7 +14,7 @@
 # (docker compose -p ..., COLOR_PORT set by scripts/common.sh). A deploy starts the idle color,
 # health-checks it, switches the router, then stops the old color: zero downtime.
 # Images are built HERE on the EC2 (scripts/after_install.sh), tagged with the commit id.
-# Values come from .env (written from deploy.env by scripts/after_install.sh).
+# Values come from ../shared/batch.env (written from deploy.env by scripts/after_install.sh).
 
 x-logging: &awslogs
   driver: awslogs
@@ -29,7 +29,7 @@ services:
     image: canal-vegetation-backend:${IMAGE_TAG}
     env_file:
       - ./backend/backend.env # non-secret CANAL_* settings (in git)
-      - ./secrets.env         # from Secrets Manager <app>-backend-env, written by after_install.sh (mode 600)
+      - ../shared/backend.env # from Secrets Manager <app>-backend-env, written by after_install.sh (mode 600)
     environment:
       CANAL_EXECUTOR: batch
       CANAL_S3_BUCKET: ${DATA_BUCKET}
@@ -37,7 +37,11 @@ services:
       CANAL_BATCH_JOB_DEFINITION: ${BATCH_JOB_DEFINITION}
       AWS_REGION: ${AWS_REGION}
       AWS_DEFAULT_REGION: ${AWS_REGION}
+    # Same command as backend/Dockerfile (CMD), plus a copy of the output in logs/backend/backend.log.
+    # exec: uvicorn stays PID 1, so "docker stop" reaches it. Stdout still goes to CloudWatch.
+    command: ["bash", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 > >(tee -a /var/log/app/backend.log) 2>&1"]
     volumes:
+      - ${LOG_DIR:?set by scripts/common.sh}/backend:/var/log/app
       - ./backend/models:/app/app/config/models:ro # synced from s3://<data-bucket>/models/
       - canal_storage:/app/app/storage
     healthcheck:
@@ -54,6 +58,8 @@ services:
     image: canal-vegetation-frontend:${IMAGE_TAG}
     ports:
       - "127.0.0.1:${COLOR_PORT:?set by scripts/common.sh}:80"
+    volumes:
+      - ${LOG_DIR:?set by scripts/common.sh}/frontend:/var/log/nginx # access.log + error.log (logs/frontend)
     depends_on:
       backend:
         condition: service_healthy # the frontend image's nginx resolves "backend" at start

@@ -8,5 +8,6 @@ for cmd in docker aws jq; do
 done
 docker compose version >/dev/null
 
-mkdir -p /opt/canal-vegetation/backend/models
-chmod 750 /opt/canal-vegetation
+source "$(dirname "$0")/common.sh"
+prepare_layout
+mkdir -p "$APP_DIR/backend/models"
