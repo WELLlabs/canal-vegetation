@@ -19,7 +19,7 @@ PROGRESS_EVERY_S = 5.0
 
 def _log(msg: str) -> None:
     print(f"[canal-worker] {msg}", flush=True)
-
+    print(f"(testing)")
 
 def main(job_id: str) -> int:
     import boto3

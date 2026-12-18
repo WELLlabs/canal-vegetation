@@ -1,3 +1,4 @@
+# Pipeline test: comment-only change, no worker or Batch change (remove after testing)
 # CodeBuild "batch-update" project: the UpdateBatch stage, after the EC2 deploy succeeded.
 # Registers a new Batch job definition revision with this commit's GPU worker image (none if the latest revision already has it)
 # (pushed to ECR by the Build stage). The backend submits jobs by job definition name,
