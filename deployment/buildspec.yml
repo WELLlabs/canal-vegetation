@@ -25,22 +25,31 @@ phases:
       - '[ -n "$IMAGE_TAG" ] || { echo "No source commit id"; exit 1; }'
       - echo "Image tag $IMAGE_TAG"
       - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
-      # Previous image as layer cache (missing on the first build: fine).
-      - docker pull "$WORKER_REPO_URL:latest" || true
+      - |
+        SKIP_WORKER=0
+        if aws ecr describe-images --repository-name "${WORKER_REPO_URL#*/}" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+          SKIP_WORKER=1
+          echo "Worker image $IMAGE_TAG already in ECR (same commit re-run): reusing it"
+        else
+          # Previous image as layer cache (missing on the first build: fine).
+          docker pull "$WORKER_REPO_URL:latest" || true
+        fi
 
   build:
     on-failure: ABORT
     commands:
-      - >-
-        docker build --build-arg BUILDKIT_INLINE_CACHE=1
-        --cache-from "$WORKER_REPO_URL:latest"
-        -f backend/Dockerfile.gpu
-        -t "$WORKER_REPO_URL:$IMAGE_TAG" -t "$WORKER_REPO_URL:latest" backend
+      - |
+        if [ "$SKIP_WORKER" = 0 ]; then
+          docker build --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --cache-from "$WORKER_REPO_URL:latest" \
+            -f backend/Dockerfile.gpu \
+            -t "$WORKER_REPO_URL:$IMAGE_TAG" -t "$WORKER_REPO_URL:latest" backend
+        fi
 
   post_build:
     on-failure: ABORT
     commands:
-      - docker push --all-tags "$WORKER_REPO_URL"
+      - if [ "$SKIP_WORKER" = 0 ]; then docker push --all-tags "$WORKER_REPO_URL"; fi
       # Frontend + backend source for the build on the EC2 (no node_modules/dist/caches).
       - mkdir -p deployment/codedeploy/frontend deployment/codedeploy/backend
       - tar -C frontend --exclude=node_modules --exclude=dist --exclude=.vite --exclude='vite.config.js.timestamp-*' -cf - . | tar -C deployment/codedeploy/frontend -xf -
