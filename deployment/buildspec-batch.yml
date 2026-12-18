@@ -22,4 +22,4 @@ phases:
         --query 'imageDetails[0].imagePushedAt' --output text
         || { echo "Worker image $WORKER_REPO_URL:$IMAGE_TAG not found in ECR"; exit 1; }
       - JOB_DEFINITION_ARN=$(bash deployment/scripts/register-job-definition.sh "$WORKER_REPO_URL:$IMAGE_TAG")
-      - echo "Job definition in use: $JOB_DEFINITION_ARN"
+      - 'echo "Job definition in use: $JOB_DEFINITION_ARN"'
