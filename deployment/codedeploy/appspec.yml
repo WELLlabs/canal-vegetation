@@ -1,11 +1,11 @@
-# CodeDeploy (EC2/on-premises) - deploys this folder to /opt/canal-vegetation on the app host.
+# CodeDeploy (EC2/on-premises) - deploys this folder to /opt/canal-vegetation/app on the app host.
 # The build adds frontend/ + backend/ source and deploy.env (commit, Batch queue/job definition name, app port).
 version: 0.0
 os: linux
 
 files:
   - source: /
-    destination: /opt/canal-vegetation
+    destination: /opt/canal-vegetation/app
 file_exists_behavior: OVERWRITE
 
 hooks:

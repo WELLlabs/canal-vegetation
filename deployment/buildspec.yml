@@ -8,7 +8,7 @@
 #
 # Environment (set by Terraform): ECR_REGISTRY, WORKER_REPO_URL, JOB_DEFINITION_NAME,
 # JOB_QUEUE_NAME, DATA_BUCKET, APP_LOG_GROUP, APP_PORT (127.0.0.1 port of this app's nginx on
-# the shared EC2, behind the host nginx), BACKEND_ENV_SECRET (Secrets Manager secret NAME;
+# the shared EC2, behind the host nginx), BACKEND_ENV_SECRET + BATCH_ENV_SECRET (Secrets Manager secret NAMEs;
 # the value is read on the EC2, never here)
 version: 0.2
 
@@ -57,6 +57,7 @@ phases:
         APP_LOG_GROUP=$APP_LOG_GROUP
         APP_PORT=$APP_PORT
         BACKEND_ENV_SECRET=$BACKEND_ENV_SECRET
+        BATCH_ENV_SECRET=$BATCH_ENV_SECRET
         EOF
       - cat deployment/codedeploy/deploy.env
       # CodeDeploy runs the hooks directly: they must be executable in the bundle.
