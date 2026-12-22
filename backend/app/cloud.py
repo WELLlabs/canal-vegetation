@@ -15,7 +15,9 @@ _clients: dict = {}
 def _client(name: str):
     if name not in _clients:
         import boto3
-        _clients[name] = boto3.client(name, region_name=config.AWS_REGION or None)
+        endpoint = config.S3_ENDPOINT_URL if name == "s3" else ""
+        _clients[name] = boto3.client(name, region_name=config.AWS_REGION or None,
+                                      endpoint_url=endpoint or None)
     return _clients[name]
 
 
@@ -100,3 +102,86 @@ def submit_job(job_id: str) -> str:
 def describe_job(batch_job_id: str) -> dict | None:
     jobs = _client("batch").describe_jobs(jobs=[batch_job_id]).get("jobs", [])
     return jobs[0] if jobs else None
+
+
+# ---------------------------------------------------------------------------
+# Direct browser-to-S3 multipart uploads (see direct_upload.py).
+# The browser PUTs each part to a presigned URL, so the file never touches the EC2 disk.
+# ---------------------------------------------------------------------------
+def _presign_client():
+    """S3 client for presigned URLs: SigV4 and the regional endpoint, so the browser's PUT
+    is not redirected (a redirect fails the CORS check)."""
+    if "s3_presign" not in _clients:
+        import boto3
+        from botocore.config import Config
+        style = "path" if config.S3_ENDPOINT_URL else "virtual"
+        _clients["s3_presign"] = boto3.client(
+            "s3", region_name=config.AWS_REGION or None,
+            endpoint_url=config.S3_ENDPOINT_URL or None,
+            config=Config(signature_version="s3v4", s3={"addressing_style": style}))
+    return _clients["s3_presign"]
+
+
+def create_multipart_upload(key: str, content_type: str) -> str:
+    resp = _client("s3").create_multipart_upload(Bucket=config.S3_BUCKET, Key=key,
+                                                 ContentType=content_type)
+    return resp["UploadId"]
+
+
+def presign_part(key: str, upload_id: str, part_number: int) -> str:
+    """URL for one PUT of one part. It stops working after UPLOAD_URL_EXPIRES_S, or earlier
+    when the instance role's temporary credentials it was signed with expire."""
+    return _presign_client().generate_presigned_url(
+        "upload_part",
+        Params={"Bucket": config.S3_BUCKET, "Key": key,
+                "UploadId": upload_id, "PartNumber": part_number},
+        ExpiresIn=config.UPLOAD_URL_EXPIRES_S)
+
+
+def complete_multipart_upload(key: str, upload_id: str, parts: list[dict]) -> None:
+    """parts: [{"PartNumber": 1, "ETag": "\"...\""}, ...] in ascending order."""
+    _client("s3").complete_multipart_upload(Bucket=config.S3_BUCKET, Key=key, UploadId=upload_id,
+                                            MultipartUpload={"Parts": parts})
+
+
+def abort_multipart_upload(key: str, upload_id: str) -> None:
+    from botocore.exceptions import ClientError
+    try:
+        _client("s3").abort_multipart_upload(Bucket=config.S3_BUCKET, Key=key, UploadId=upload_id)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in ("NoSuchUpload", "404"):
+            raise
+
+
+def object_size(key: str) -> int | None:
+    """Size in bytes, or None if the object does not exist."""
+    from botocore.exceptions import ClientError
+    try:
+        return int(_client("s3").head_object(Bucket=config.S3_BUCKET, Key=key)["ContentLength"])
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404", "NotFound"):
+            return None
+        raise
+
+
+def s3_uri(key: str) -> str:
+    return f"s3://{config.S3_BUCKET}/{key}"
+
+
+def raster_env():
+    """rasterio environment for opening s3:// rasters with the API's AWS credentials (the
+    instance role). GDAL reads only the header bytes it needs (HTTP range requests), so the
+    CRS and band checks never download the whole orthophoto."""
+    import boto3
+    import rasterio
+    from rasterio.session import AWSSession
+    opts = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR"}
+    endpoint = None
+    if config.S3_ENDPOINT_URL:
+        from urllib.parse import urlparse
+        u = urlparse(config.S3_ENDPOINT_URL)
+        endpoint = u.netloc
+        opts.update(AWS_HTTPS="YES" if u.scheme == "https" else "NO", AWS_VIRTUAL_HOSTING="FALSE")
+    session = AWSSession(boto3.Session(region_name=config.AWS_REGION or None),
+                         endpoint_url=endpoint)
+    return rasterio.Env(session=session, **opts)
