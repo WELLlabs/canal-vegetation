@@ -36,6 +36,17 @@ AWS_REGION = (os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "").
 S3_INPUTS_PREFIX = "inputs"     # inputs/<job_id>/  orthophoto, DSM/DTM, alignment, spec.json
 S3_RESULTS_PREFIX = "results"   # results/<job_id>/ job.json + result files
 S3_MODELS_PREFIX = "models"     # models/           approved model files (uploaded by hand)
+# Optional S3-compatible endpoint (MinIO, LocalStack, moto) for testing. Empty = AWS S3.
+S3_ENDPOINT_URL = os.getenv("CANAL_S3_ENDPOINT_URL", "").strip()
+
+# --- Direct browser-to-S3 uploads (batch mode only, see direct_upload.py) ---
+# The browser uploads each file to S3 in parts through presigned URLs; nothing passes
+# through the EC2 disk or the proxy. Local mode keeps the single form upload to /api/predict.
+UPLOAD_PART_MB = int(os.getenv("CANAL_UPLOAD_PART_MB", "100"))        # size of each part
+MAX_UPLOAD_GB = float(os.getenv("CANAL_MAX_UPLOAD_GB", "100"))        # largest file accepted
+UPLOAD_URL_EXPIRES_S = int(os.getenv("CANAL_UPLOAD_URL_EXPIRES_S", "3600"))   # presigned URL life
+DIRECT_UPLOADS_DIR = STORAGE_DIR / "direct_uploads"   # one small JSON record per upload session
+DIRECT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 # --- Alignment refinement (search for the canal around the alignment before scoring) ---
 # Model trained by the Colab notebook (canal_extraction_unet_v2, <work_dir>/model.pt), copied into
