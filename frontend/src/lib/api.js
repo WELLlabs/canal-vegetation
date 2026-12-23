@@ -1,4 +1,5 @@
-const BASE = import.meta.env.VITE_API_URL || '/api'
+// Relative ('./api'), resolved against the page URL: /api at the root, /canal-blockage/api under a prefix.
+const BASE = import.meta.env.VITE_API_URL || './api'
 
 async function j(res) {
   if (!res.ok) {
